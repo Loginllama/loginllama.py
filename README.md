@@ -44,20 +44,20 @@ def setup_loginllama():
 
 @app.route('/login', methods=['POST'])
 def login():
-    try:
-        # IP and User-Agent are automatically detected!
-        result = loginllama.check(request.form['email'])
+    user = verify_password(request.form['email'], request.form['password'])
+    if not user:
+        return jsonify({'error': 'Invalid credentials'}), 401
 
-        if result.status == 'error' or result.risk_score > 5:
-            print(f"Suspicious login blocked: {result.codes}")
-            return jsonify({'error': 'Login blocked'}), 403
+    # IP and User-Agent are automatically detected!
+    # check() fails open on outages, so there is no try/except to write.
+    result = loginllama.check(request.form['email'])
 
-        # Continue with login...
-        return jsonify({'success': True})
-    except Exception as error:
-        print(f'LoginLlama error: {error}')
-        # Fail open on errors
-        return jsonify({'success': True})
+    if result.status == 'error' or result.risk_score > 5:
+        print(f"Suspicious login blocked: {result.codes}")
+        return jsonify({'error': 'Login blocked'}), 403
+
+    # Continue with login...
+    return jsonify({'success': True})
 ```
 
 ### Without Middleware

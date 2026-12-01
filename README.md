@@ -333,9 +333,10 @@ except ValueError as error:
         # No IP available - pass ip_address or request explicitly
         # or use middleware()
         pass
-except Exception as error:
-    # Consider failing open on errors to avoid blocking legitimate users
-    print(f'LoginLlama error: {error}')
+except Exception:
+    # Anything else is a real error, such as a bad API key. Let it reach
+    # your error handler instead of treating it as a successful check.
+    raise
 ```
 
 **Outages fail open.** If LoginLlama cannot be reached within 2 seconds, or

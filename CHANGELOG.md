@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/Loginllama/loginllama.py/compare/v3.2.0...v3.2.1) (2026-11-30)
+
+
+### Other Changes
+
+* **deps:** bump amannn/action-semantic-pull-request ([#56](https://github.com/Loginllama/loginllama.py/issues/56)) ([80b5946](https://github.com/Loginllama/loginllama.py/commit/80b594662c0e7090d9ad11e34fe991019ece01ad))
+* **deps:** bump astral-sh/setup-uv from 10.3.3 to 10.4.0 ([#57](https://github.com/Loginllama/loginllama.py/issues/57)) ([4eae8d8](https://github.com/Loginllama/loginllama.py/commit/4eae8d8d4ba435b79553d1d558a4097c4b2a56ad))
+
 ## [3.2.0](https://github.com/Loginllama/loginllama.py/compare/v3.1.0...v3.2.0) (2026-11-17)
 
 

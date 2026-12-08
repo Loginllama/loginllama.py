@@ -172,13 +172,14 @@ async def login(login_data: LoginRequest, request: Request):
 
 ## API Reference
 
-### `LoginLlama(api_token=None, base_url=None)`
+### `LoginLlama(api_token=None, base_url=None, on_unavailable="open")`
 
 Create a new LoginLlama client.
 
 **Parameters:**
 - `api_token` (optional): Your API key. Defaults to `LOGINLLAMA_API_KEY` environment variable
 - `base_url` (optional): Custom API endpoint for testing
+- `on_unavailable` (optional): `"open"` (default) or `"closed"` — what `check()` returns when LoginLlama can't be reached. See "Outages fail open" below
 
 ```python
 from loginllama import LoginLlama
@@ -339,12 +340,18 @@ except Exception:
     raise
 ```
 
-**Outages fail open.** If LoginLlama cannot be reached within 2 seconds, or
-answers with a server error, `check()` returns `status='unavailable'` and
-`risk_score=0` instead of raising. Code that branches on `risk_score`, or on
-`status == 'error'`, lets the login through, so an outage never blocks a real
-user. A 4xx, such as a bad API key or an exhausted quota, still raises
-`requests.HTTPError`.
+**Outages fail open by default.** If LoginLlama cannot be reached within 2
+seconds, or answers with a server error, `check()` returns
+`status='unavailable'` and `risk_score=0` instead of raising. Code that
+branches on `risk_score`, or on `status == 'error'`, lets the login through,
+so an outage on our end never blocks a real user. A 4xx, such as a bad API
+key or an exhausted quota, still raises `requests.HTTPError`.
+
+If a false block is safer for your users than a false pass, pass
+`on_unavailable="closed"` to `LoginLlama(...)`: the same outage then returns
+`risk_score=10` instead, so a typical risk-score check blocks the login.
+Most teams should leave this on `"open"` — it's what makes an integration
+with us survive our outages rather than inherit them.
 
 ## IP Detection
 

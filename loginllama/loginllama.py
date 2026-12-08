@@ -93,18 +93,34 @@ def verify_webhook_signature(
 class LoginLlama:
     """LoginLlama client for detecting suspicious login attempts"""
 
-    def __init__(self, api_token: Optional[str] = None, base_url: Optional[str] = None):
+    def __init__(
+        self,
+        api_token: Optional[str] = None,
+        base_url: Optional[str] = None,
+        on_unavailable: str = "open",
+    ):
         """
         Create a new LoginLlama client
 
         Args:
             api_token: API key (defaults to LOGINLLAMA_API_KEY env var)
             base_url: Base URL for API (defaults to https://loginllama.app/api/v1)
+            on_unavailable: what check() returns when LoginLlama can't be
+                reached (timeout, DNS, connection refused, 5xx).
+                - "open" (default): risk_score 0, so the login goes ahead.
+                  An outage on our end never locks your users out.
+                - "closed": risk_score 10 (max), so a typical
+                  `risk_score > 5` check blocks the login instead. Pick
+                  this only if a false block is safer for you than a false
+                  pass — status is "unavailable" either way, so you can
+                  also branch on that directly instead of using this flag.
         """
         self.token = api_token or os.getenv("LOGINLLAMA_API_KEY")
         if not self.token:
             raise ValueError("LOGINLLAMA_API_KEY is required")
-        self.api = Api({"X-API-KEY": self.token}, base_url or API_ENDPOINT)
+        self.api = Api(
+            {"X-API-KEY": self.token}, base_url or API_ENDPOINT, on_unavailable
+        )
 
     def check(
         self,

@@ -49,6 +49,20 @@ def test_post_fails_open_on_server_error(monkeypatch):
     assert api.post("/login/check")["status"] == "unavailable"
 
 
+def test_post_fails_closed_when_configured_to(monkeypatch):
+    closed_api = Api({"X-API-KEY": "key"}, "https://api.test/v1", "closed")
+
+    def fake_post(*args, **kwargs):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    result = closed_api.post("/login/check")
+
+    assert result["status"] == "unavailable"
+    assert result["risk_score"] == 10
+
+
 def test_post_gives_up_after_two_seconds(monkeypatch):
     seen = {}
 

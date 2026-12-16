@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.2](https://github.com/Loginllama/loginllama.py/compare/v3.2.1...v3.2.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* read the API's JSON:API answer, so checks stop scoring 0 ([#64](https://github.com/Loginllama/loginllama.py/issues/64)) ([4b9e169](https://github.com/Loginllama/loginllama.py/commit/4b9e169d05e59b368763e4ef23d13f62ecfc5c99))
+
 ## [3.2.1](https://github.com/Loginllama/loginllama.py/compare/v3.2.0...v3.2.1) (2026-11-30)
 
 

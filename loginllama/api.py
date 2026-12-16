@@ -12,7 +12,42 @@ def unavailable(message: str) -> Dict[str, Any]:
         "message": message,
         "codes": [],
         "risk_score": 0,
+        "recommended_action": "allow",
         "environment": "unknown",
+    }
+
+
+def action_for_score(score: int) -> str:
+    """The API's ladder, for an API too old to send recommended_action."""
+    if score >= 8:
+        return "deny"
+    if score >= 6:
+        return "step_up"
+    return "allow"
+
+
+def flatten(body: Any) -> Any:
+    """
+    The API answers in JSON:API; the SDK's result is flat, as in the Node and
+    PHP SDKs. A body without `data.attributes` is passed through.
+    """
+    attributes = (body or {}).get("data", {}).get("attributes")
+    if not isinstance(attributes, dict):
+        return body
+    meta = body.get("meta") or {}
+    score = attributes.get("risk_score", 0)
+    return {
+        "status": "success" if attributes.get("status") == "pass" else "error",
+        "message": attributes.get("message"),
+        "codes": attributes.get("risk_codes", []),
+        "risk_score": score,
+        "recommended_action": attributes.get("recommended_action")
+        or action_for_score(score),
+        "environment": meta.get("environment", "production"),
+        "unrecognized_device": attributes.get("unrecognized_device"),
+        "authentication_outcome": attributes.get("authentication_outcome"),
+        "email_sent": meta.get("email_sent"),
+        "meta": meta,
     }
 
 
@@ -52,6 +87,6 @@ class Api:
             return unavailable(f"{response.status_code}: {response.text[:200]}")
         response.raise_for_status()
         try:
-            return response.json()
+            return flatten(response.json())
         except ValueError as error:
             return unavailable(f"Response was not JSON: {error}")

@@ -120,3 +120,38 @@ def test_get_raises_on_error_status(monkeypatch):
 
     with pytest.raises(requests.HTTPError):
         api.get("/ping")
+
+
+# The API answers in JSON:API. check() reads the flat shape, so post() has to
+# convert, as the Node and PHP SDKs do. Without it every real check came back
+# with a risk score of 0 and no codes.
+def json_api_body(**attributes):
+    return {
+        "data": {
+            "type": "login_check",
+            "attributes": {
+                "status": "fail",
+                "risk_score": 9,
+                "risk_codes": ["known_tor_exit_node", "known_botnet"],
+                "unrecognized_device": True,
+                "authentication_outcome": "success",
+                "message": "Login check failed",
+                **attributes,
+            },
+        },
+        "meta": {"environment": "production", "email_sent": True},
+    }
+
+
+def test_post_reads_the_json_api_answer(monkeypatch):
+    monkeypatch.setattr(
+        requests, "post", lambda *a, **k: FakeResponse(200, json_api_body())
+    )
+
+    result = api.post("/login/check")
+
+    assert result["status"] == "error"
+    assert result["risk_score"] == 9
+    assert result["codes"] == ["known_tor_exit_node", "known_botnet"]
+    assert result["environment"] == "production"
+    assert result["unrecognized_device"] is True

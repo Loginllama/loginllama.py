@@ -116,11 +116,14 @@ def test_extracts_ip_and_user_agent_from_request(monkeypatch):
 def test_webhook_signature_verification():
     payload = b'{"event":"login.checked"}'
     secret = "secret"
-    signature = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+    ts = "1800000000"
+    signature = hmac.new(
+        secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256
+    ).hexdigest()
 
-    assert verify_webhook_signature(payload, signature, secret) is True
-    assert verify_webhook_signature(payload, "deadbeef", secret) is False
-    assert verify_webhook_signature(payload, signature, "wrong") is False
+    assert verify_webhook_signature(payload, signature, secret, ts, now=int(ts))
+    assert not verify_webhook_signature(payload, "deadbeef", secret, ts, now=int(ts))
+    assert not verify_webhook_signature(payload, signature, "wrong", ts, now=int(ts))
 
 
 @pytest.mark.parametrize("method", ["check", "report_success", "report_failure"])
@@ -311,14 +314,20 @@ def test_middleware_stores_flask_request_context(monkeypatch):
 
 
 def test_webhook_signature_rejects_missing_inputs():
-    assert verify_webhook_signature(b"{}", None, "secret") is False
-    assert verify_webhook_signature(b"{}", "", "secret") is False
-    assert verify_webhook_signature(b"{}", "abc", "") is False
+    assert verify_webhook_signature(b"{}", None, "secret", "1") is False
+    assert verify_webhook_signature(b"{}", "", "secret", "1") is False
+    assert verify_webhook_signature(b"{}", "abc", "", "1") is False
+    assert verify_webhook_signature(b"{}", "abc", "secret", "not-a-time") is False
 
 
 def test_webhook_signature_accepts_str_payload_and_rejects_tampering():
     payload = '{"event":"login.checked"}'
-    signature = hmac.new(b"secret", payload.encode(), hashlib.sha256).hexdigest()
+    ts = "1800000000"
+    signature = hmac.new(
+        b"secret", f"{ts}.{payload}".encode(), hashlib.sha256
+    ).hexdigest()
 
-    assert verify_webhook_signature(payload, signature, "secret") is True
-    assert verify_webhook_signature(payload + " ", signature, "secret") is False
+    assert verify_webhook_signature(payload, signature, "secret", ts, now=int(ts))
+    assert not verify_webhook_signature(
+        payload + " ", signature, "secret", ts, now=int(ts)
+    )

@@ -414,7 +414,7 @@ from loginllama import (
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/joshghent/loginllama.py).
+Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/Loginllama/loginllama.py).
 
 ## License
 
@@ -424,4 +424,4 @@ MIT License
 
 - Documentation: [loginllama.app/docs](https://loginllama.app/docs)
 - Dashboard: [loginllama.app/dashboard](https://loginllama.app/dashboard)
-- Issues: [GitHub Issues](https://github.com/joshghent/loginllama.py/issues)
+- Issues: [GitHub Issues](https://github.com/Loginllama/loginllama.py/issues)

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 from .api import Api
 from .client_context import hash_session_id, parse_client_context, read_client_context
 from .context_detector import ContextDetector
-from .ip_extractor import IPExtractor
+from .ip_extractor import IPExtractor, IpSource
 
 API_ENDPOINT = os.getenv("LOGINLLAMA_API_BASE_URL", "https://loginllama.app/api/v1")
 
@@ -114,14 +114,23 @@ def verify_webhook_signature(
 class LoginLlama:
     """LoginLlama client for detecting suspicious login attempts"""
 
-    def __init__(self, api_token: Optional[str] = None, base_url: Optional[str] = None):
+    def __init__(
+        self,
+        api_token: Optional[str] = None,
+        base_url: Optional[str] = None,
+        ip_source: IpSource = "socket",
+    ):
         """
         Create a new LoginLlama client
 
         Args:
             api_token: API key (defaults to LOGINLLAMA_API_KEY env var)
             base_url: Base URL for API (defaults to https://loginllama.app/api/v1)
+            ip_source: Where the visitor IP comes from: "socket" (default),
+                "cloudflare", "vercel", "fly", {"header": name} or
+                {"trusted_proxies": n}
         """
+        self.ip_source = ip_source
         self.token = api_token or os.getenv("LOGINLLAMA_API_KEY")
         if not self.token:
             raise ValueError("LOGINLLAMA_API_KEY is required")
@@ -221,7 +230,7 @@ class LoginLlama:
         # Priority 2: Extract from explicit request
         if request and (not final_ip or not final_ua):
             if not final_ip:
-                final_ip = IPExtractor.extract(request)
+                final_ip = IPExtractor.extract(request, self.ip_source)
             if not final_ua:
                 final_ua = self._extract_user_agent(request)
 
@@ -464,7 +473,7 @@ class LoginLlama:
 
                 def __call__(self, request):
                     from loginllama.context_detector import ContextDetector
-                    ContextDetector.set_context(request)
+                    ContextDetector.set_context(request, loginllama.ip_source)
                     return self.get_response(request)
 
             # FastAPI
@@ -476,7 +485,7 @@ class LoginLlama:
             @app.middleware("http")
             async def loginllama_middleware(request: Request, call_next):
                 from loginllama.context_detector import ContextDetector
-                ContextDetector.set_context(request)
+                ContextDetector.set_context(request, loginllama.ip_source)
                 response = await call_next(request)
                 return response
         """
@@ -485,7 +494,7 @@ class LoginLlama:
             """Flask middleware using before_request"""
             from flask import request as flask_request
 
-            ContextDetector.set_context(flask_request)
+            ContextDetector.set_context(flask_request, self.ip_source)
 
         return flask_middleware
 

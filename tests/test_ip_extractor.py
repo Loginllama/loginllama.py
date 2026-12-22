@@ -17,40 +17,68 @@ def test_no_request_gives_no_ip():
     assert IPExtractor.extract(None) is None
 
 
-def test_forwarded_for_skips_private_hops():
-    request = flask({"X-Forwarded-For": "10.0.0.1, 192.168.1.5, 8.8.8.8, 1.1.1.1"})
-
-    assert IPExtractor.extract(request) == "8.8.8.8"
-
-
-def test_forwarded_for_all_private_falls_back_to_next_header():
-    request = flask({"X-Forwarded-For": "10.0.0.1", "CF-Connecting-IP": "1.1.1.1"})
-
-    assert IPExtractor.extract(request) == "1.1.1.1"
-
-
-@pytest.mark.parametrize(
-    "headers,expected",
-    [
-        ({"CF-Connecting-IP": "1.1.1.1", "X-Real-IP": "2.2.2.2"}, "1.1.1.1"),
-        ({"X-Real-IP": "2.2.2.2", "True-Client-IP": "3.3.3.3"}, "2.2.2.2"),
-        ({"True-Client-IP": "3.3.3.3"}, "3.3.3.3"),
-    ],
-)
-def test_header_priority(headers, expected):
-    assert IPExtractor.extract(flask(headers)) == expected
-
-
-def test_private_values_in_single_ip_headers_are_ignored():
-    request = flask({"CF-Connecting-IP": "10.1.1.1", "X-Real-IP": "172.16.0.1"})
+def test_forged_forwarded_for_is_ignored_by_default():
+    request = flask({"X-Forwarded-For": "198.51.100.7, 8.8.8.8"})
 
     assert IPExtractor.extract(request) == "203.0.113.9"
 
 
-def test_django_reads_meta_headers():
+def test_forwarding_headers_are_ignored_by_default():
+    request = flask(
+        {
+            "CF-Connecting-IP": "198.51.100.7",
+            "X-Real-IP": "198.51.100.7",
+            "True-Client-IP": "198.51.100.7",
+        }
+    )
+
+    assert IPExtractor.extract(request) == "203.0.113.9"
+
+
+@pytest.mark.parametrize(
+    "source,header",
+    [
+        ("cloudflare", "CF-Connecting-IP"),
+        ("vercel", "X-Real-IP"),
+        ("fly", "Fly-Client-IP"),
+        ({"header": "X-My-IP"}, "X-My-IP"),
+    ],
+)
+def test_named_sources_read_one_header(source, header):
+    request = flask({"X-Forwarded-For": "198.51.100.7", header: "1.1.1.1"})
+
+    assert IPExtractor.extract(request, source) == "1.1.1.1"
+
+
+def test_named_source_with_invalid_value_gives_none():
+    request = flask({"CF-Connecting-IP": "not-an-ip"})
+
+    assert IPExtractor.extract(request, "cloudflare") is None
+
+
+def test_trusted_proxies_counts_from_the_right():
+    request = flask({"X-Forwarded-For": "198.51.100.7, 1.1.1.1, 2.2.2.2"})
+
+    assert IPExtractor.extract(request, {"trusted_proxies": 1}) == "2.2.2.2"
+    assert IPExtractor.extract(request, {"trusted_proxies": 2}) == "1.1.1.1"
+
+
+def test_trusted_proxies_beyond_the_chain_never_reads_the_first_entry():
+    request = flask({"X-Forwarded-For": "198.51.100.7"})
+
+    assert IPExtractor.extract(request, {"trusted_proxies": 2}) is None
+
+
+def test_django_reads_meta_headers_for_a_named_source():
+    request = django({"HTTP_CF_CONNECTING_IP": "8.8.8.8", "REMOTE_ADDR": "5.5.5.5"})
+
+    assert IPExtractor.extract(request, "cloudflare") == "8.8.8.8"
+
+
+def test_django_ignores_forwarded_for_by_default():
     request = django({"HTTP_X_FORWARDED_FOR": "8.8.8.8", "REMOTE_ADDR": "5.5.5.5"})
 
-    assert IPExtractor.extract(request) == "8.8.8.8"
+    assert IPExtractor.extract(request) == "5.5.5.5"
 
 
 def test_django_direct_ip_fallback():
@@ -88,15 +116,7 @@ def test_object_with_nothing_gives_none():
         ("2001:db8::1", True),
         ("256.1.1.1", False),
         ("not-an-ip", False),
-        ("10.0.0.1", False),
-        ("172.16.5.5", False),
-        ("172.32.0.1", True),
-        ("192.168.0.1", False),
-        ("127.0.0.1", False),
-        ("::1", False),
-        ("fc00::1", False),
-        ("fe80::1", False),
     ],
 )
-def test_public_ip_check(ip, expected):
-    assert IPExtractor._is_valid_public_ip(ip) is expected
+def test_ip_validation(ip, expected):
+    assert IPExtractor._is_valid_ip(ip) is expected

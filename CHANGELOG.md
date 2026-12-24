@@ -1,5 +1,29 @@
 # Changelog
 
+## [4.0.0](https://github.com/Loginllama/loginllama.py/compare/v3.2.2...v4.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* stop trusting the first X-Forwarded-For entry ([#73](https://github.com/Loginllama/loginllama.py/issues/73))
+* verify_webhook_signature(payload, signature, secret) now needs the X-LoginLlama-Timestamp header as a fourth argument, and returns False without it.
+
+### Features
+
+* recommended action, browser device context, and timestamped webhook signatures ([#65](https://github.com/Loginllama/loginllama.py/issues/65)) ([34f4dc0](https://github.com/Loginllama/loginllama.py/commit/34f4dc01bf27872a2400cbeae45fd18a2455abc6))
+
+
+### Bug Fixes
+
+* stop trusting the first X-Forwarded-For entry ([#73](https://github.com/Loginllama/loginllama.py/issues/73)) ([fd5f7f0](https://github.com/Loginllama/loginllama.py/commit/fd5f7f0237d2539415d19827c7105ae2f87aeb7f))
+
+
+### Other Changes
+
+* **deps:** bump astral-sh/setup-uv from 10.4.0 to 10.4.2 ([#63](https://github.com/Loginllama/loginllama.py/issues/63)) ([5f0fc8a](https://github.com/Loginllama/loginllama.py/commit/5f0fc8a3c328f5e9ba418076dab7bf83a675cc3c))
+* **deps:** bump googleapis/release-please-action from 5.0.0 to 5.0.3 ([#68](https://github.com/Loginllama/loginllama.py/issues/68)) ([876339d](https://github.com/Loginllama/loginllama.py/commit/876339d27d35144a72d541d2c7a60f49a7651d49))
+* **deps:** bump the minor-and-patch group with 2 updates ([#70](https://github.com/Loginllama/loginllama.py/issues/70)) ([75d0c7a](https://github.com/Loginllama/loginllama.py/commit/75d0c7a7865d4c001688c0f218c1564a97aa4ec3))
+
 ## [3.2.2](https://github.com/Loginllama/loginllama.py/compare/v3.2.1...v3.2.2) (2026-12-16)
 
 

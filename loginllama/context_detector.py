@@ -1,7 +1,7 @@
 from contextvars import ContextVar
 from typing import Any, Literal, Optional
 
-from .ip_extractor import IPExtractor
+from .ip_extractor import IPExtractor, IpSource
 
 # Thread-safe context storage
 _request_context: ContextVar[Optional["RequestContext"]] = ContextVar(
@@ -34,15 +34,16 @@ class ContextDetector:
     """
 
     @staticmethod
-    def set_context(request: Any) -> None:
+    def set_context(request: Any, ip_source: IpSource = "socket") -> None:
         """
         Store request context for this async/thread scope
 
         Args:
             request: Django/Flask/FastAPI request object
+            ip_source: where the visitor IP comes from (see IPExtractor)
         """
         context = RequestContext(
-            ip_address=IPExtractor.extract(request),
+            ip_address=IPExtractor.extract(request, ip_source),
             user_agent=ContextDetector._extract_user_agent(request),
             framework=ContextDetector._detect_framework(request),
             raw_request=request,

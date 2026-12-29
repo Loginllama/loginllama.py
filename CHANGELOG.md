@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.0.1](https://github.com/Loginllama/loginllama.py/compare/v4.0.0...v4.0.1) (2026-12-28)
+
+
+### Other Changes
+
+* **deps:** bump googleapis/release-please-action from 5.0.3 to 5.0.4 ([#74](https://github.com/Loginllama/loginllama.py/issues/74)) ([2ecacbb](https://github.com/Loginllama/loginllama.py/commit/2ecacbbc43e9ea730dc925500bc245fd90a24150))
+* **deps:** bump ruff ([#75](https://github.com/Loginllama/loginllama.py/issues/75)) ([5988fdd](https://github.com/Loginllama/loginllama.py/commit/5988fdd74238964fe7a8a45c4c180f5c144c8aac))
+
 ## [4.0.0](https://github.com/Loginllama/loginllama.py/compare/v3.2.2...v4.0.0) (2026-12-24)
 
 

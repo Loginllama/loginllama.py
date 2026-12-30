@@ -1,13 +1,15 @@
 import hashlib
 import hmac
 import os
+import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
 from .api import Api
+from .client_context import hash_session_id, parse_client_context, read_client_context
 from .context_detector import ContextDetector
-from .ip_extractor import IPExtractor
+from .ip_extractor import IPExtractor, IpSource
 
 API_ENDPOINT = os.getenv("LOGINLLAMA_API_BASE_URL", "https://loginllama.app/api/v1")
 
@@ -35,6 +37,7 @@ class LoginCheckStatus(Enum):
     AFTER_FAILURE_BURST = "after_failure_burst"
     IP_PASSWORD_SPRAYING = "ip_password_spraying"
     PRIVILEGED_ACCOUNT = "privileged_account"
+    TIMEZONE_MISMATCH = "timezone_mismatch"
 
 
 class AuthenticationOutcome(Enum):
@@ -57,25 +60,43 @@ class LoginCheck:
     authentication_outcome: Optional[str] = None
     meta: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    # allow, step_up or deny. "allow" when LoginLlama couldn't be reached.
+    recommended_action: Optional[str] = None
+    unrecognized_device: Optional[bool] = None
+    email_sent: Optional[bool] = None
+
+
+WEBHOOK_TOLERANCE_SECONDS = 300
 
 
 def verify_webhook_signature(
     payload: Union[str, bytes],
     signature: Optional[str],
     secret: str,
+    timestamp: Optional[str],
+    tolerance_seconds: int = WEBHOOK_TOLERANCE_SECONDS,
+    now: Optional[int] = None,
 ) -> bool:
     """
-    Verify the X-LoginLlama-Signature header using HMAC-SHA256 and constant-time compare
+    Verify a webhook from LoginLlama.
+
+    The signature is HMAC-SHA256 of "<timestamp>.<raw body>", from the
+    X-LoginLlama-Signature and X-LoginLlama-Timestamp headers. A delivery more
+    than five minutes old is refused, so a captured one can't be replayed.
 
     Args:
-        payload: Webhook payload
+        payload: The raw request body, exactly as received
         signature: X-LoginLlama-Signature header value
         secret: Webhook secret from LoginLlama dashboard
+        timestamp: X-LoginLlama-Timestamp header value (Unix seconds)
 
     Returns:
-        True if signature is valid
+        True if the signature matches and the timestamp is fresh
     """
-    if not signature or not secret:
+    if not signature or not secret or not timestamp or not timestamp.isdigit():
+        return False
+    current = int(time.time()) if now is None else now
+    if abs(current - int(timestamp)) > tolerance_seconds:
         return False
 
     if isinstance(payload, str):
@@ -83,7 +104,7 @@ def verify_webhook_signature(
 
     expected_signature = hmac.new(
         secret.encode(),
-        payload,
+        f"{timestamp}.".encode() + payload,
         hashlib.sha256,
     ).hexdigest()
 
@@ -98,6 +119,7 @@ class LoginLlama:
         api_token: Optional[str] = None,
         base_url: Optional[str] = None,
         on_unavailable: str = "open",
+        ip_source: IpSource = "socket",
     ):
         """
         Create a new LoginLlama client
@@ -114,7 +136,11 @@ class LoginLlama:
                   this only if a false block is safer for you than a false
                   pass — status is "unavailable" either way, so you can
                   also branch on that directly instead of using this flag.
+            ip_source: Where the visitor IP comes from: "socket" (default),
+                "cloudflare", "vercel", "fly", {"header": name} or
+                {"trusted_proxies": n}
         """
+        self.ip_source = ip_source
         self.token = api_token or os.getenv("LOGINLLAMA_API_KEY")
         if not self.token:
             raise ValueError("LOGINLLAMA_API_KEY is required")
@@ -134,6 +160,10 @@ class LoginLlama:
         user_time_of_day: Optional[str] = None,
         authentication_outcome: Optional[Union[str, AuthenticationOutcome]] = None,
         privileged: bool = False,
+        session_id: Optional[str] = None,
+        client_context: Optional[Union[str, Dict[str, Any]]] = None,
+        device_id: Optional[str] = None,
+        timezone: Optional[str] = None,
         request: Optional[Any] = None,
     ) -> LoginCheck:
         """
@@ -159,6 +189,13 @@ class LoginLlama:
             privileged: True for admins and other accounts that would hurt
                 most if taken over. Any risk signal on them counts for more,
                 and they get 3 failed attempts before a burst rather than 10.
+            session_id: Your session's id. Hashed with SHA-256 before it is
+                sent, so later events can be joined to this login.
+            client_context: The value collectClientContext() produced in the
+                browser, if it came in the body. Read from the
+                X-LoginLlama-Client header automatically otherwise.
+            device_id: A device id you already have, such as an app install id.
+            timezone: The browser's IANA time zone, if you collect it yourself.
             request: Framework request object for explicit extraction
 
         Returns:
@@ -205,7 +242,7 @@ class LoginLlama:
         # Priority 2: Extract from explicit request
         if request and (not final_ip or not final_ua):
             if not final_ip:
-                final_ip = IPExtractor.extract(request)
+                final_ip = IPExtractor.extract(request, self.ip_source)
             if not final_ua:
                 final_ua = self._extract_user_agent(request)
 
@@ -240,6 +277,16 @@ class LoginLlama:
             else:
                 auth_outcome_str = authentication_outcome
 
+        # The browser's half: a value passed in wins over the request header.
+        context = ContextDetector.get_context()
+        client = {
+            **read_client_context(
+                request or (context.raw_request if context else None)
+            ),
+            **parse_client_context(client_context),
+            **parse_client_context({"device_id": device_id, "timezone": timezone}),
+        }
+
         # Make API call
         response = self.api.post(
             "/login/check",
@@ -253,6 +300,9 @@ class LoginLlama:
                 "user_time_of_day": user_time_of_day,
                 "authentication_outcome": auth_outcome_str,
                 "privileged": privileged,
+                "session_id": hash_session_id(session_id) if session_id else None,
+                "device_id": client.get("device_id"),
+                "timezone": client.get("timezone"),
             },
         )
 
@@ -273,6 +323,9 @@ class LoginLlama:
             authentication_outcome=response.get("authentication_outcome"),
             meta=response.get("meta"),
             error=response.get("error"),
+            recommended_action=response.get("recommended_action"),
+            unrecognized_device=response.get("unrecognized_device"),
+            email_sent=response.get("email_sent"),
         )
 
     def report_success(
@@ -286,6 +339,10 @@ class LoginLlama:
         geo_city: Optional[str] = None,
         user_time_of_day: Optional[str] = None,
         privileged: bool = False,
+        session_id: Optional[str] = None,
+        client_context: Optional[Union[str, Dict[str, Any]]] = None,
+        device_id: Optional[str] = None,
+        timezone: Optional[str] = None,
         request: Optional[Any] = None,
     ) -> LoginCheck:
         """
@@ -324,6 +381,10 @@ class LoginLlama:
             geo_city=geo_city,
             user_time_of_day=user_time_of_day,
             privileged=privileged,
+            session_id=session_id,
+            client_context=client_context,
+            device_id=device_id,
+            timezone=timezone,
             authentication_outcome=AuthenticationOutcome.SUCCESS,
             request=request,
         )
@@ -339,6 +400,10 @@ class LoginLlama:
         geo_city: Optional[str] = None,
         user_time_of_day: Optional[str] = None,
         privileged: bool = False,
+        session_id: Optional[str] = None,
+        client_context: Optional[Union[str, Dict[str, Any]]] = None,
+        device_id: Optional[str] = None,
+        timezone: Optional[str] = None,
         request: Optional[Any] = None,
     ) -> LoginCheck:
         """
@@ -377,6 +442,10 @@ class LoginLlama:
             geo_city=geo_city,
             user_time_of_day=user_time_of_day,
             privileged=privileged,
+            session_id=session_id,
+            client_context=client_context,
+            device_id=device_id,
+            timezone=timezone,
             authentication_outcome=AuthenticationOutcome.FAILED,
             request=request,
         )
@@ -416,7 +485,7 @@ class LoginLlama:
 
                 def __call__(self, request):
                     from loginllama.context_detector import ContextDetector
-                    ContextDetector.set_context(request)
+                    ContextDetector.set_context(request, loginllama.ip_source)
                     return self.get_response(request)
 
             # FastAPI
@@ -428,7 +497,7 @@ class LoginLlama:
             @app.middleware("http")
             async def loginllama_middleware(request: Request, call_next):
                 from loginllama.context_detector import ContextDetector
-                ContextDetector.set_context(request)
+                ContextDetector.set_context(request, loginllama.ip_source)
                 response = await call_next(request)
                 return response
         """
@@ -437,7 +506,7 @@ class LoginLlama:
             """Flask middleware using before_request"""
             from flask import request as flask_request
 
-            ContextDetector.set_context(flask_request)
+            ContextDetector.set_context(flask_request, self.ip_source)
 
         return flask_middleware
 

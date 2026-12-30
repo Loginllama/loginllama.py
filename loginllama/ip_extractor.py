@@ -1,37 +1,29 @@
 import re
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Union
 
-PRIVATE_IP_RANGES = [
-    re.compile(r"^10\."),
-    re.compile(r"^172\.(1[6-9]|2\d|3[01])\."),
-    re.compile(r"^192\.168\."),
-    re.compile(r"^127\."),
-    re.compile(r"^::1$"),
-    re.compile(r"^fc00:"),
-    re.compile(r"^fe80:"),
-]
+IpSource = Union[str, Dict[str, Any]]
+
+NAMED_HEADERS = {
+    "cloudflare": "CF-Connecting-IP",
+    "vercel": "X-Real-IP",
+    "fly": "Fly-Client-IP",
+}
 
 
 class IPExtractor:
     """
-    Extracts IP address from request with multi-source priority fallback
-    and private IP filtering for proxy/CDN scenarios.
+    Extracts the client IP from a request. The integrator chooses the source,
+    because only they know which proxy header a visitor cannot forge.
+    The default is the TCP peer address.
     """
 
     @staticmethod
-    def extract(request: Any) -> Optional[str]:
+    def extract(request: Any, ip_source: IpSource = "socket") -> Optional[str]:
         """
-        Extract IP address from request with priority fallback
-
-        Priority order:
-        1. X-Forwarded-For (first non-private IP)
-        2. CF-Connecting-IP (Cloudflare)
-        3. X-Real-IP (nginx)
-        4. True-Client-IP (Akamai/Cloudflare)
-        5. Direct connection IP
-
         Args:
             request: Django/Flask/FastAPI request object
+            ip_source: "socket" (default), "cloudflare", "vercel", "fly",
+                {"header": name} or {"trusted_proxies": n}
 
         Returns:
             IP address or None
@@ -39,55 +31,37 @@ class IPExtractor:
         if not request:
             return None
 
-        # Priority 1: X-Forwarded-For
-        x_forwarded_for = IPExtractor._get_header(request, "X-Forwarded-For")
-        if x_forwarded_for:
-            ip = IPExtractor._parse_forwarded_for(x_forwarded_for)
-            if ip:
-                return ip
+        if ip_source == "socket":
+            return IPExtractor._get_direct_ip(request)
 
-        # Priority 2: CF-Connecting-IP
-        cf_ip = IPExtractor._get_header(request, "CF-Connecting-IP")
-        if cf_ip and IPExtractor._is_valid_public_ip(cf_ip):
-            return cf_ip
+        if isinstance(ip_source, str):
+            return IPExtractor._from_header(request, NAMED_HEADERS[ip_source])
 
-        # Priority 3: X-Real-IP
-        real_ip = IPExtractor._get_header(request, "X-Real-IP")
-        if real_ip and IPExtractor._is_valid_public_ip(real_ip):
-            return real_ip
+        if "header" in ip_source:
+            return IPExtractor._from_header(request, ip_source["header"])
 
-        # Priority 4: True-Client-IP
-        true_client_ip = IPExtractor._get_header(request, "True-Client-IP")
-        if true_client_ip and IPExtractor._is_valid_public_ip(true_client_ip):
-            return true_client_ip
-
-        # Priority 5: Direct connection
-        return IPExtractor._get_direct_ip(request)
+        return IPExtractor._from_trusted_proxies(request, ip_source["trusted_proxies"])
 
     @staticmethod
-    def _parse_forwarded_for(header: str) -> Optional[str]:
-        """
-        Parse X-Forwarded-For header and return first public IP
-        Format: "client, proxy1, proxy2"
-        """
-        ips = [ip.strip() for ip in header.split(",")]
-        # Return first public IP in the chain
-        for ip in ips:
-            if IPExtractor._is_valid_public_ip(ip):
-                return ip
-        return None
+    def _from_header(request: Any, name: str) -> Optional[str]:
+        value = (IPExtractor._get_header(request, name) or "").strip()
+        return value if IPExtractor._is_valid_ip(value) else None
 
     @staticmethod
-    def _is_valid_public_ip(ip: str) -> bool:
-        """Check if IP is valid and public (not private/local)"""
-        if not IPExtractor._is_valid_ip(ip):
-            return False
-
-        for pattern in PRIVATE_IP_RANGES:
-            if pattern.match(ip):
-                return False
-
-        return True
+    def _from_trusted_proxies(request: Any, trusted_proxies: int) -> Optional[str]:
+        """
+        Walk X-Forwarded-For from the right. Each trusted proxy appends the
+        address it saw, so the entry left of the trusted hops is the client.
+        Entries further left are visitor-controlled and never read.
+        """
+        header = IPExtractor._get_header(request, "X-Forwarded-For")
+        if not header or trusted_proxies < 1:
+            return None
+        chain = [ip.strip() for ip in header.split(",")]
+        if trusted_proxies > len(chain):
+            return None
+        ip = chain[-trusted_proxies]
+        return ip if IPExtractor._is_valid_ip(ip) else None
 
     @staticmethod
     def _is_valid_ip(ip: str) -> bool:

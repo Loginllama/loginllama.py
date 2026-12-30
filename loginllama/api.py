@@ -14,7 +14,42 @@ def unavailable(message: str, on_unavailable: str = "open") -> Dict[str, Any]:
         # 0 lets the login through on the usual risk_score > 5 check; 10
         # (max) makes a "closed" integration block it the same way.
         "risk_score": 10 if on_unavailable == "closed" else 0,
+        "recommended_action": "deny" if on_unavailable == "closed" else "allow",
         "environment": "unknown",
+    }
+
+
+def action_for_score(score: int) -> str:
+    """The API's ladder, for an API too old to send recommended_action."""
+    if score >= 8:
+        return "deny"
+    if score >= 6:
+        return "step_up"
+    return "allow"
+
+
+def flatten(body: Any) -> Any:
+    """
+    The API answers in JSON:API; the SDK's result is flat, as in the Node and
+    PHP SDKs. A body without `data.attributes` is passed through.
+    """
+    attributes = (body or {}).get("data", {}).get("attributes")
+    if not isinstance(attributes, dict):
+        return body
+    meta = body.get("meta") or {}
+    score = attributes.get("risk_score", 0)
+    return {
+        "status": "success" if attributes.get("status") == "pass" else "error",
+        "message": attributes.get("message"),
+        "codes": attributes.get("risk_codes", []),
+        "risk_score": score,
+        "recommended_action": attributes.get("recommended_action")
+        or action_for_score(score),
+        "environment": meta.get("environment", "production"),
+        "unrecognized_device": attributes.get("unrecognized_device"),
+        "authentication_outcome": attributes.get("authentication_outcome"),
+        "email_sent": meta.get("email_sent"),
+        "meta": meta,
     }
 
 
@@ -68,6 +103,6 @@ class Api:
             return self._unavailable(f"{response.status_code}: {response.text[:200]}")
         response.raise_for_status()
         try:
-            return response.json()
+            return flatten(response.json())
         except ValueError as error:
             return self._unavailable(f"Response was not JSON: {error}")

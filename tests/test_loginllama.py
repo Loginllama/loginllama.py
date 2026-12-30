@@ -116,11 +116,14 @@ def test_extracts_ip_and_user_agent_from_request(monkeypatch):
 def test_webhook_signature_verification():
     payload = b'{"event":"login.checked"}'
     secret = "secret"
-    signature = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
+    ts = "1800000000"
+    signature = hmac.new(
+        secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256
+    ).hexdigest()
 
-    assert verify_webhook_signature(payload, signature, secret) is True
-    assert verify_webhook_signature(payload, "deadbeef", secret) is False
-    assert verify_webhook_signature(payload, signature, "wrong") is False
+    assert verify_webhook_signature(payload, signature, secret, ts, now=int(ts))
+    assert not verify_webhook_signature(payload, "deadbeef", secret, ts, now=int(ts))
+    assert not verify_webhook_signature(payload, signature, "wrong", ts, now=int(ts))
 
 
 @pytest.mark.parametrize("method", ["check", "report_success", "report_failure"])
@@ -274,7 +277,7 @@ def test_context_supplies_ip_and_user_agent(monkeypatch):
 
 def test_request_without_user_agent_falls_through_to_error():
     class Bare:
-        META = {"HTTP_X_FORWARDED_FOR": "8.8.8.8"}
+        META = {"REMOTE_ADDR": "8.8.8.8"}
 
     with pytest.raises(ValueError, match="user_agent could not be detected"):
         LoginLlama(api_token="t").check("u", request=Bare())
@@ -301,7 +304,7 @@ def test_middleware_stores_flask_request_context(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "flask", SimpleNamespace(request=flask_request))
 
-    LoginLlama(api_token="t").middleware()()
+    LoginLlama(api_token="t", ip_source={"trusted_proxies": 1}).middleware()()
     try:
         context = ContextDetector.get_context()
         assert context.ip_address == "8.8.4.4"
@@ -311,14 +314,60 @@ def test_middleware_stores_flask_request_context(monkeypatch):
 
 
 def test_webhook_signature_rejects_missing_inputs():
-    assert verify_webhook_signature(b"{}", None, "secret") is False
-    assert verify_webhook_signature(b"{}", "", "secret") is False
-    assert verify_webhook_signature(b"{}", "abc", "") is False
+    assert verify_webhook_signature(b"{}", None, "secret", "1") is False
+    assert verify_webhook_signature(b"{}", "", "secret", "1") is False
+    assert verify_webhook_signature(b"{}", "abc", "", "1") is False
+    assert verify_webhook_signature(b"{}", "abc", "secret", "not-a-time") is False
 
 
 def test_webhook_signature_accepts_str_payload_and_rejects_tampering():
     payload = '{"event":"login.checked"}'
-    signature = hmac.new(b"secret", payload.encode(), hashlib.sha256).hexdigest()
+    ts = "1800000000"
+    signature = hmac.new(
+        b"secret", f"{ts}.{payload}".encode(), hashlib.sha256
+    ).hexdigest()
 
-    assert verify_webhook_signature(payload, signature, "secret") is True
-    assert verify_webhook_signature(payload + " ", signature, "secret") is False
+    assert verify_webhook_signature(payload, signature, "secret", ts, now=int(ts))
+    assert not verify_webhook_signature(
+        payload + " ", signature, "secret", ts, now=int(ts)
+    )
+
+
+def test_check_scores_the_socket_address_not_a_forged_forwarded_for(monkeypatch):
+    sent = {}
+
+    def fake_post(self, url, params):
+        sent.update(params)
+        return {"status": "success", "message": "ok", "codes": [], "risk_score": 0}
+
+    monkeypatch.setattr("loginllama.api.Api.post", fake_post)
+    request = SimpleNamespace(
+        headers={"X-Forwarded-For": "198.51.100.7, 8.8.8.8", "User-Agent": "ua"},
+        environ={"REMOTE_ADDR": "203.0.113.9"},
+    )
+
+    LoginLlama(api_token="t").check("u", request=request)
+
+    assert sent["ip_address"] == "203.0.113.9"
+
+
+def test_check_uses_the_configured_ip_source(monkeypatch):
+    sent = {}
+
+    def fake_post(self, url, params):
+        sent.update(params)
+        return {"status": "success", "message": "ok", "codes": [], "risk_score": 0}
+
+    monkeypatch.setattr("loginllama.api.Api.post", fake_post)
+    request = SimpleNamespace(
+        headers={
+            "X-Forwarded-For": "198.51.100.7",
+            "CF-Connecting-IP": "1.1.1.1",
+            "User-Agent": "ua",
+        },
+        environ={"REMOTE_ADDR": "203.0.113.9"},
+    )
+
+    LoginLlama(api_token="t", ip_source="cloudflare").check("u", request=request)
+
+    assert sent["ip_address"] == "1.1.1.1"

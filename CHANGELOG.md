@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.1.0](https://github.com/Loginllama/loginllama.py/compare/v4.0.1...v4.1.0) (2026-12-30)
+
+
+### Features
+
+* **security:** opt-in fail-closed mode (balanced, default unchanged) ([#79](https://github.com/Loginllama/loginllama.py/issues/79)) ([caa726c](https://github.com/Loginllama/loginllama.py/commit/caa726c3a824fb3ae9567f267e9b9368351af252))
+
+
+### Bug Fixes
+
+* **package:** add project URLs pointing at the Loginllama org ([#77](https://github.com/Loginllama/loginllama.py/issues/77)) ([c28177b](https://github.com/Loginllama/loginllama.py/commit/c28177b7edb460eea11dba7cbad1a641243c0d1c))
+
 ## [4.0.1](https://github.com/Loginllama/loginllama.py/compare/v4.0.0...v4.0.1) (2026-12-28)
 
 

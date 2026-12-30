@@ -10,6 +10,13 @@ dependencies = [
   "requests>=2.33.1",
 ]
 
+[project.urls]
+Homepage = "https://loginllama.app"
+Documentation = "https://loginllama.app/docs"
+Repository = "https://github.com/Loginllama/loginllama.py"
+Issues = "https://github.com/Loginllama/loginllama.py/issues"
+Changelog = "https://github.com/Loginllama/loginllama.py/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=9.0.3",
